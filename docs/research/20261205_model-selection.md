@@ -90,3 +90,27 @@ ID に基づく選択であれば現在の型で足りる。作成時刻を基�
 * モデル一覧に Chat Completions 非対応のモデルが含まれるか確認する。
 
 関連 Issue: [#5 CLI 起動時のモデル初期選択とチャットの送受信](https://github.com/yoshikyoto/plamo-ai/issues/5)。今回の調査では認証済み実 API の呼び出しは行っていない。
+
+## チャット機能の API と通信方式の決定事項
+
+通常チャットは Chat Completions API (`POST /v1/chat/completions`) を同期的に呼び出す。起動時に選択したモデル ID とユーザーの入力を送信し、生成完了後の JSON レスポンスから応答テキストを取得して CLI に表示する。
+
+```json
+{
+  "model": "plamo-3.1-prime",
+  "messages": [{"role": "user", "content": "こんにちは"}],
+  "stream": false
+}
+```
+
+モデル ID は例示であり、実際には起動時に選択した ID を指定する。応答テキストは `choices[0].message.content` から取得する。今回は SSE によるストリーミング、会話履歴の管理、Tokenize API の利用は行わない。入力ループ、空入力、エラー処理の詳細は引き続き検討する。
+
+## Deep Research の方針（別 Issue）
+
+Deep Research はユーザーが `/research` コマンドで明示的に指定した場合のみ実行する。通常の入力から自動判定したり Function Calling で起動したりしない。
+
+Responses API (`POST /v1/responses`) で非同期ジョブを作成し、ジョブ ID を用いて進捗・結果を取得する。SSE は結果取得方式の候補とし、詳細なイベント仕様、対応モデルの選択、コマンドの引数形式、中断や再接続の扱いは別途検討する。
+
+通常チャットの同期実装と Deep Research の非同期実装は分離する。今回の #5 では通常チャットのみを実装し、Deep Research は [#7](https://github.com/yoshikyoto/plamo-ai/issues/7) で扱う。
+
+参考: [PLaMo API リファレンス](https://docs.plamo.preferredai.jp/ja/api)。認証済み API による動作確認は未実施。
