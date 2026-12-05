@@ -44,3 +44,20 @@ src/
 | `internal/chat/plamoapi` | `internal/chat/service` |
 
 `service` が API 呼び出しとモデル選択の保存に必要なインターフェースを定義し、`main.go` が `plamoapi` と `configfile` の実装を渡します。`plamoapi` は API の応答を `service` が定義する型に変換します。
+
+### Go の静的解析
+
+golangci-lint v2.15.0 を使います。公式リリースから OS と CPU に合うアーカイブを取得し、展開した `golangci-lint` を `PATH` が通っているディレクトリに置きます。 [公式リリース v2.15.0](https://github.com/golangci/golangci-lint/releases/tag/v2.15.0)
+
+`src/` に Go モジュールとソースコードがある状態で、次のコマンドを実行します。
+
+```sh
+cd src
+golangci-lint run ./...
+```
+
+設定ファイルは、Go モジュールの作成前でもリポジトリのルートから検証できます。
+
+```sh
+golangci-lint config verify --config src/.golangci.yml
+```
