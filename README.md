@@ -6,7 +6,7 @@ PLaMo（プラモ）は、Preferred Networks が開発する、日本語の理�
 
 * `docs/` ドキュメント
   * [PLaMo の概要と API 利用ガイド](docs/plamo-api.md)
-
-## このプロジェクトのルール
-
-* ソースコードは `src/`
+  * `research/` 調査結果のドキュメント
+* `src/` ソースコード
+* `AGENTS.md` このプロジェクトに関係ない共通の AI 向けルールを書く
+* `README.md` このプロジェクトの説明やこのプロジェクト特有のルールを書く
