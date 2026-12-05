@@ -2,6 +2,15 @@
 
 PLaMo（プラモ）は、Preferred Networks が開発する、日本語の理解と生成を重視した大規模言語モデルシリーズです。
 
+## CLI の起動
+
+[PLaMo の API 利用ガイド](docs/plamo-api.md#api-を試す)に沿って `PLAMO_API_KEY` を設定し、次のコマンドを実行します。取得したモデル ID を 1 行ずつ表示して終了します。
+
+```sh
+cd src
+go run ./cmd/plamo
+```
+
 ## ディレクトリ
 
 * `docs/` ドキュメント
