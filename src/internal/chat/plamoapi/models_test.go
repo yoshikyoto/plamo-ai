@@ -14,6 +14,7 @@ import (
 
 type transportFunc func(*http.Request) (*http.Response, error)
 
+// RoundTrip はテストで指定した関数にリクエストを渡します。
 func (transport transportFunc) RoundTrip(request *http.Request) (*http.Response, error) {
 	return transport(request)
 }
