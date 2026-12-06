@@ -1,3 +1,4 @@
+// Package plamoapi は PLaMo API との HTTP 通信を扱います。
 package plamoapi
 
 import (
@@ -12,15 +13,19 @@ import (
 
 const modelsURL = "https://api.platform.preferredai.jp/v1/models"
 
+// Client は PLaMo API に Bearer 認証付きのリクエストを送信します。
 type Client struct {
 	httpClient *http.Client
 	apiKey     string
 }
 
+// NewClient は指定された HTTP クライアントと API キーを使う Client を作成します。
 func NewClient(httpClient *http.Client, apiKey string) *Client {
 	return &Client{httpClient: httpClient, apiKey: apiKey}
 }
 
+// ListModels は利用可能なモデルを PLaMo API の応答順で返します。
+// API が空の一覧を返した場合も取得は成功します。
 func (client *Client) ListModels(ctx context.Context) ([]service.Model, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, modelsURL, nil)
 	if err != nil {

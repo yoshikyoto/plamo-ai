@@ -12,12 +12,15 @@ import (
 	"github.com/yoshikyoto/plamo-ai/src/internal/chat/service"
 )
 
+// transportFunc はテスト用の関数を http.RoundTripper として使うための型です。
 type transportFunc func(*http.Request) (*http.Response, error)
 
+// RoundTrip はテストで指定した関数にリクエストを渡します。
 func (transport transportFunc) RoundTrip(request *http.Request) (*http.Response, error) {
 	return transport(request)
 }
 
+// TestListModels は認証付きリクエストと、正常・異常応答の処理を検証します。
 func TestListModels(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -106,6 +109,7 @@ func TestListModels(t *testing.T) {
 	}
 }
 
+// TestListModelsTransportError は通信エラーの原因を呼び出し元で判別できることを検証します。
 func TestListModelsTransportError(t *testing.T) {
 	transportError := errors.New("connection refused")
 	httpClient := &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
