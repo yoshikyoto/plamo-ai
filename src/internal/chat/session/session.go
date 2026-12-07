@@ -28,21 +28,38 @@ func New(chatService *service.Service) *Session {
 // 保存済みモデルの設定読み込みに失敗した場合は警告を保持し、作成時刻が最新のモデルにフォールバックします。
 // 戻り値のモデル一覧は取得元の順序で返します。
 func (session *Session) Initialize(ctx context.Context) ([]service.Model, error) {
+	return session.InitializeWithModel(ctx, "")
+}
+
+// InitializeWithModel は起動時のモデル一覧を取得してキャッシュし、初期モデルを選択します。
+// modelID が指定された場合は設定ファイルの読み込みをスキップし、一覧から一致するモデルを選択します。
+// 一致するモデルが存在しない場合はエラーを返します。
+// modelID が空の場合は保存済みモデルまたは作成時刻が最新のモデルを選択します。
+// 戻り値のモデル一覧は取得元の順序で返します。
+func (session *Session) InitializeWithModel(ctx context.Context, modelID string) ([]service.Model, error) {
 	models, err := session.service.ListModels(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("モデル一覧を取得できませんでした（%w）", err)
 	}
 
-	savedModelID, loadErr := session.service.LoadSavedModel()
+	var selected service.Model
 	var warning error
-	if loadErr != nil {
-		warning = fmt.Errorf("設定ファイルを読み込めなかったため、最新のモデルを選択します（%w）", loadErr)
-		savedModelID = ""
-	}
+	if modelID != "" {
+		selected, err = service.SelectModelByID(models, modelID)
+		if err != nil {
+			return nil, fmt.Errorf("指定されたモデルを選択できませんでした（%w）", err)
+		}
+	} else {
+		savedModelID, loadErr := session.service.LoadSavedModel()
+		if loadErr != nil {
+			warning = fmt.Errorf("設定ファイルを読み込めなかったため、最新のモデルを選択します（%w）", loadErr)
+			savedModelID = ""
+		}
 
-	selected, err := service.SelectInitialModelWithSaved(models, savedModelID)
-	if err != nil {
-		return nil, fmt.Errorf("初期モデルを選択できませんでした（%w）", err)
+		selected, err = service.SelectInitialModelWithSaved(models, savedModelID)
+		if err != nil {
+			return nil, fmt.Errorf("初期モデルを選択できませんでした（%w）", err)
+		}
 	}
 
 	sortedModels := service.SortModelsForDisplay(models)
