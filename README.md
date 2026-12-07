@@ -58,3 +58,26 @@ src/
 | `internal/chat/plamoapi` | `internal/chat/service` |
 
 `service` が API 呼び出しとモデル選択の保存に必要なインターフェースを定義し、`main.go` が `plamoapi` と `configfile` の実装を渡します。`plamoapi` は API の応答を `service` が定義する型に変換します。
+
+### Go の静的解析
+
+golangci-lint のバージョンは `.tool-versions` で管理します。リポジトリのルートで mise を使ってインストールします。
+
+```sh
+mise install golangci-lint
+```
+
+Homebrew 版の mise で Sigstore の TUF リポジトリに接続できない場合は、TLS 1.3 に対応した mise v2026.12.2 以降に更新します。 [mise v2026.12.2 のリリースノート](https://github.com/jdx/mise/releases/tag/v2026.12.2)
+
+静的解析は `src/` で実行します。
+
+```sh
+cd src
+mise exec -- golangci-lint run ./...
+```
+
+設定ファイルはリポジトリのルートから検証できます。
+
+```sh
+mise exec -- golangci-lint config verify --config src/.golangci.yml
+```
