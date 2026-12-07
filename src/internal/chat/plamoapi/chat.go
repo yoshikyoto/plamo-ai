@@ -13,6 +13,16 @@ import (
 
 const chatCompletionsURL = "https://api.platform.preferredai.jp/v1/chat/completions"
 
+// ChatAPIError は Chat Completions API が返したエラー本文を保持します。
+type ChatAPIError struct {
+	body string
+}
+
+// Error は API のエラー本文をそのまま返します。
+func (err *ChatAPIError) Error() string {
+	return err.body
+}
+
 // chatMessage は Chat Completions API に送る 1 件のメッセージです。
 type chatMessage struct {
 	Role    string `json:"role"`
@@ -80,5 +90,5 @@ func readChatError(response *http.Response) error {
 	if len(body) == 0 {
 		return fmt.Errorf("PLaMo API が HTTP %d を返しました", response.StatusCode)
 	}
-	return errors.New(string(body))
+	return &ChatAPIError{body: string(body)}
 }

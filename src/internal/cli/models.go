@@ -5,15 +5,21 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/yoshikyoto/plamo-ai/src/internal/chat/session"
 )
 
-// Run は初期モデルを選択した後、モデル一覧の ID を取得元の順序で 1 行ずつ出力します。
-func Run(ctx context.Context, output io.Writer, chatSession *session.Session) error {
-	models, err := chatSession.Initialize(ctx)
+// Run は初期モデルを選択し、プロンプトがあれば応答を、引数なしの場合はモデル一覧を出力します。
+func Run(ctx context.Context, output io.Writer, chatSession *session.Session, prompt string) error {
+	startupContext, cancelStartup := context.WithTimeout(ctx, 10*time.Second)
+	models, err := chatSession.Initialize(startupContext)
+	cancelStartup()
 	if err != nil {
 		return err
+	}
+	if prompt != "" {
+		return runSinglePrompt(ctx, output, chatSession, prompt)
 	}
 
 	for _, model := range models {
