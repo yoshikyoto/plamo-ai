@@ -19,11 +19,11 @@ import (
 // main は CLI を起動し、処理の結果を終了コードとして返します。
 func main() {
 	httpClient := &http.Client{}
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, configfile.LoadAPIKey, httpClient))
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr, configfile.LoadAPIKey, httpClient))
 }
 
 // run は引数を検証して CLI を実行し、終了コードを返します。
-func run(ctx context.Context, arguments []string, output, errorOutput io.Writer, loadAPIKey func() (string, error), httpClient *http.Client) int {
+func run(ctx context.Context, arguments []string, input io.Reader, output, errorOutput io.Writer, loadAPIKey func() (string, error), httpClient *http.Client) int {
 	prompt, err := cli.ParsePrompt(arguments)
 	if err != nil {
 		_, _ = fmt.Fprintln(errorOutput, err)
@@ -35,16 +35,23 @@ func run(ctx context.Context, arguments []string, output, errorOutput io.Writer,
 		apiClient := plamoapi.NewClient(httpClient, apiKey)
 		chatService := service.New(apiClient)
 		chatSession := session.New(chatService)
-		err = cli.Run(ctx, output, chatSession, prompt)
+		err = cli.Run(ctx, input, output, func(err error) {
+			writeError(errorOutput, err)
+		}, chatSession, prompt)
 	}
 	if err != nil {
-		var apiError *plamoapi.ChatAPIError
-		if errors.As(err, &apiError) {
-			_, _ = io.WriteString(errorOutput, apiError.Error())
-		} else {
-			_, _ = fmt.Fprintln(errorOutput, err)
-		}
+		writeError(errorOutput, err)
 		return 1
 	}
 	return 0
+}
+
+// writeError はチャット API のエラー本文をそのまま出力し、その他のエラーには改行を添えます。
+func writeError(output io.Writer, err error) {
+	var apiError *plamoapi.ChatAPIError
+	if errors.As(err, &apiError) {
+		_, _ = io.WriteString(output, apiError.Error())
+		return
+	}
+	_, _ = fmt.Fprintln(output, err)
 }

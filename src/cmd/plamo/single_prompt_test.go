@@ -9,6 +9,17 @@ import (
 	"testing"
 )
 
+// unreadInput は単発実行が標準入力を読み取った場合にテストを失敗させます。
+type unreadInput struct {
+	t *testing.T
+}
+
+// Read は標準入力が読み取られたことを報告します。
+func (input unreadInput) Read([]byte) (int, error) {
+	input.t.Fatal("single prompt read from stdin")
+	return 0, io.EOF
+}
+
 // TestRunSinglePrompt は単発実行の API 呼び出し、出力先、終了コードを確認します。
 func TestRunSinglePrompt(t *testing.T) {
 	const prompt = "  JSON とはなんですか  "
@@ -93,7 +104,7 @@ func TestRunSinglePrompt(t *testing.T) {
 			}
 
 			var output, errorOutput strings.Builder
-			exitCode := run(t.Context(), []string{prompt}, &output, &errorOutput, loadAPIKey, httpClient)
+			exitCode := run(t.Context(), []string{prompt}, unreadInput{t}, &output, &errorOutput, loadAPIKey, httpClient)
 			if !slices.Equal(requests, []string{"GET /v1/models", "POST /v1/chat/completions"}) {
 				t.Errorf("requests = %v, want one model request followed by one chat request", requests)
 			}
@@ -123,7 +134,7 @@ func TestRunRejectsInvalidPrompts(t *testing.T) {
 				return "", nil
 			}
 			var output, errorOutput strings.Builder
-			exitCode := run(t.Context(), test.arguments, &output, &errorOutput, loadAPIKey, nil)
+			exitCode := run(t.Context(), test.arguments, unreadInput{t}, &output, &errorOutput, loadAPIKey, nil)
 			if exitCode != 2 || output.Len() != 0 || !strings.Contains(errorOutput.String(), test.wantError) {
 				t.Errorf("got exit %d, stdout %q, stderr %q; want exit 2, empty stdout, stderr containing %q",
 					exitCode, output.String(), errorOutput.String(), test.wantError)
