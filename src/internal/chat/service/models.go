@@ -1,4 +1,4 @@
-// Package service はチャット機能で使うモデル一覧の取得と初期選択を提供します。
+// Package service はチャット機能で使うモデルの取得・選択とメッセージの送信を提供します。
 package service
 
 import (
@@ -13,25 +13,27 @@ type Model struct {
 	Created *int64
 }
 
-// ModelLister は利用可能なモデルの一覧を取得するためのインターフェースです。
-type ModelLister interface {
+// API はモデル一覧の取得とチャットメッセージの送信を行うインターフェースです。
+type API interface {
 	// ListModels はモデルを取得元の順序で返します。
 	ListModels(context.Context) ([]Model, error)
+	// SendMessage は指定したモデルに 1 件のメッセージを送り、応答テキストを返します。
+	SendMessage(ctx context.Context, modelID, prompt string) (string, error)
 }
 
-// Service は ModelLister を使ってチャット用のモデル一覧を取得します。
+// Service は API を使ってモデル一覧の取得とチャットメッセージの送信を行います。
 type Service struct {
-	modelLister ModelLister
+	api API
 }
 
-// New は指定された ModelLister を使う Service を作成します。
-func New(modelLister ModelLister) *Service {
-	return &Service{modelLister: modelLister}
+// New は指定された API を使う Service を作成します。
+func New(api API) *Service {
+	return &Service{api: api}
 }
 
 // ListModels は利用可能なモデルを取得元の順序で返します。
 func (service *Service) ListModels(ctx context.Context) ([]Model, error) {
-	return service.modelLister.ListModels(ctx)
+	return service.api.ListModels(ctx)
 }
 
 // SelectInitialModel は作成時刻が最新のモデルを返します。

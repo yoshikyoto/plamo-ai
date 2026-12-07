@@ -3,6 +3,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/yoshikyoto/plamo-ai/src/internal/chat/service"
@@ -36,4 +37,13 @@ func (session *Session) Initialize(ctx context.Context) ([]service.Model, error)
 // SelectedModelID は選択したモデルの ID を返します。初期化前は空文字列です。
 func (session *Session) SelectedModelID() string {
 	return session.selectedModelID
+}
+
+// SendMessage は選択中のモデルにその回のプロンプトを送り、応答テキストを返します。
+func (session *Session) SendMessage(ctx context.Context, prompt string) (string, error) {
+	modelID := session.SelectedModelID()
+	if modelID == "" {
+		return "", errors.New("チャットに使うモデルが選択されていません")
+	}
+	return session.service.SendMessage(ctx, modelID, prompt)
 }
