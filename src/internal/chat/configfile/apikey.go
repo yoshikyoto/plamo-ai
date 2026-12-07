@@ -1,4 +1,4 @@
-// Package configfile は PLaMo CLI の設定をファイルから読み込みます。
+// Package configfile は PLaMo CLI の設定ファイルの読み書きを扱います。
 package configfile
 
 import (
