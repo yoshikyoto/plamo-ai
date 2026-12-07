@@ -81,3 +81,15 @@ mise exec -- golangci-lint run ./...
 ```sh
 mise exec -- golangci-lint config verify --config src/.golangci.yml
 ```
+
+#### コミット時の静的解析
+
+golangci-lint をインストールしたら、クローンごとに次のコマンドを実行して pre-commit フックを有効にします。
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+フックは `src/` の作業ツリーを解析します。未ステージの変更も解析対象になり、指摘があるとコミットは中断されます。
+
+`main` 向けのプルリクエストと `main` への push では、GitHub Actions がチェックアウトしたコードを同じ golangci-lint のバージョンと設定で解析します。

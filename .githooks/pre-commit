@@ -1,0 +1,5 @@
+#!/bin/sh
+
+# Git は作業ツリーのルートからこのフックを呼び出す。
+cd ./src || exit 1
+exec mise exec -- golangci-lint run ./...
