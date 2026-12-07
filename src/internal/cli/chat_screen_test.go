@@ -49,11 +49,85 @@ func TestChatScreenScroll(t *testing.T) {
 	model.Update(tea.WindowSizeMsg{Width: 32, Height: 7})
 	view := model.View()
 	rows := strings.Split(ansi.Strip(view.Content), "\n")
-	if len(rows) != 7 || !strings.Contains(rows[len(rows)-1], "日本語の下書き") {
-		t.Fatalf("expected the draft on the final screen row, got %q", rows)
+	if len(rows) != 7 || !strings.Contains(rows[5], "日本語の下書き") || rows[6] != chatInputHelp {
+		t.Fatalf("expected the draft and key help at the bottom of the screen, got %q", rows)
 	}
 	if !model.input.Focused() || !strings.Contains(rows[0], "モデル plamo-test") {
 		t.Fatal("model name or input focus was lost")
+	}
+}
+
+// TestChatScreenSendsMultilinePrompt は改行キーを使った本文が一度の送信で渡ることを確認します。
+func TestChatScreenSendsMultilinePrompt(t *testing.T) {
+	var prompts []string
+	model := newChatScreen(t.Context(), "plamo-test", func(_ context.Context, prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		return "応答", nil
+	}, nil)
+	model.Init()
+	model.Update(tea.WindowSizeMsg{Width: 40, Height: 10})
+	model.Update(tea.KeyPressMsg{Code: '最', Text: "最初の行"})
+	model.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
+	if model.waiting || model.input.Value() != "最初の行\n" {
+		t.Fatalf("Ctrl+J did not insert a newline: %q", model.input.Value())
+	}
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
+	if model.waiting || model.input.Value() != "最初の行\n\n" {
+		t.Fatalf("Shift+Enter did not insert a newline: %q", model.input.Value())
+	}
+	model.Update(tea.KeyPressMsg{Code: '次', Text: "次の行"})
+	_, request := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if request == nil {
+		t.Fatal("Enter did not schedule a request")
+	}
+	model.Update(request())
+	if !slices.Equal(prompts, []string{"最初の行\n\n次の行"}) {
+		t.Fatalf("expected one request with both lines and the blank line, got %q", prompts)
+	}
+	if !strings.Contains(model.history.GetContent(), "> 最初の行\n  \n  次の行") || model.input.Height() != 1 || model.input.Value() != "" {
+		t.Fatal("the submitted draft was not moved to the conversation")
+	}
+}
+
+// TestChatScreenEditsPastedPrompt は表示範囲を超える下書きを編集できることを確認します。
+func TestChatScreenEditsPastedPrompt(t *testing.T) {
+	var sentPrompt string
+	model := newChatScreen(t.Context(), "plamo-test", func(_ context.Context, prompt string) (string, error) {
+		sentPrompt = prompt
+		return "応答", nil
+	}, nil)
+	model.Init()
+	model.Update(tea.WindowSizeMsg{Width: 40, Height: 8})
+	for index := range 25 {
+		model.appendMessage(fmt.Sprintf("応答 %d", index))
+	}
+	model.Update(tea.KeyPressMsg{Code: tea.KeyPgUp})
+	readingOffset := model.history.YOffset()
+	model.Update(tea.PasteMsg{Content: "一行目\r\n\r\n三行目\r\n四行目\r\n五行目\r\n六行目"})
+	if model.waiting || model.input.Value() != "一行目\n\n三行目\n四行目\n五行目\n六行目" {
+		t.Fatalf("paste did not retain the draft lines: %q", model.input.Value())
+	}
+	if model.history.YOffset() != readingOffset || model.history.Height() < 1 {
+		t.Fatal("the growing draft displaced the conversation")
+	}
+	rows := strings.Split(ansi.Strip(model.View().Content), "\n")
+	if len(rows) != 8 || !strings.Contains(rows[6], "六行目") {
+		t.Fatalf("expected the viewport to show the final draft line, got %q", rows)
+	}
+	model.Update(tea.WindowSizeMsg{Width: 18, Height: 4})
+	rows = strings.Split(ansi.Strip(model.View().Content), "\n")
+	if len(rows) != 4 || !strings.Contains(rows[3], "六行目") {
+		t.Fatalf("expected the cursor line to remain visible after resizing, got %q", rows)
+	}
+	model.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	model.Update(tea.KeyPressMsg{Code: '!', Text: "!"})
+	_, request := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if request == nil {
+		t.Fatal("Enter did not schedule a request")
+	}
+	model.Update(request())
+	if sentPrompt != "一行目\n\n三行目\n四行目\n五行目!\n六行目" {
+		t.Fatalf("expected all edited lines to be sent, got %q", sentPrompt)
 	}
 }
 
@@ -74,7 +148,7 @@ func TestChatScreenSendsWithoutBlocking(t *testing.T) {
 	model.Init()
 	model.Update(tea.WindowSizeMsg{Width: 55, Height: 8})
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
-	model.input.SetValue("　 ")
+	model.input.SetValue("\n　 \n")
 	if _, command := model.Update(enter); command != nil {
 		t.Fatal("blank input produced a command")
 	}
