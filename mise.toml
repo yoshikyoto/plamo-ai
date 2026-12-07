@@ -1,0 +1,22 @@
+[hooks]
+postinstall = '''
+if ! repository_prefix=$(git rev-parse --show-prefix 2>/dev/null) || [ -n "$repository_prefix" ]; then
+  exit 0
+fi
+
+if git config --get core.hooksPath >/dev/null; then
+  exit 0
+fi
+
+hooks_directory=$(git rev-parse --git-path hooks) || exit 1
+for hook in "$hooks_directory"/*; do
+  case "$hook" in
+    *.sample) continue ;;
+  esac
+  if [ -f "$hook" ] && [ -x "$hook" ]; then
+    exit 0
+  fi
+done
+
+git config --local core.hooksPath .githooks
+'''
