@@ -4,18 +4,17 @@ PLaMo（プラモ）は、Preferred Networks が開発する、日本語の理�
 
 ## 使い方
 
-plamo コマンドで起動してインタラクティブにやりとり。
+`src/` で `go install ./cmd/plamo` を実行すると、`plamo` コマンドをインストールできます。
+
+PLaMo API コンソールで発行したキーを環境変数 `PLAMO_API_KEY` に設定します。環境変数が空の場合は `~/.plamo/api_key.txt` から読み込むため、ファイルにはキーを 1 行で保存してください。`~/.plamo` の権限は `0700`、`api_key.txt` の権限は `0600` に設定します。
+
+`plamo` を起動すると、利用可能なモデルの ID を API の応答順で 1 行ずつ表示して終了します。
 
 ```sh
 plamo
 ```
 
-コマンドラインで直接プロンプトを渡すと、その内容を PLaMo に送信して、応答を返してコマンドが終了する。
-
-```sh
-plamo "JSON とはなんですか"
-plamo --reserch "今日の天気を教えてください"
-```
+対話モードと引数による単発実行は [Issue #5](https://github.com/yoshikyoto/plamo-ai/issues/5) で、Deep Research は [Issue #7](https://github.com/yoshikyoto/plamo-ai/issues/7) で扱います。
 
 ## ディレクトリ
 
@@ -43,7 +42,7 @@ src/
     └── chat/
         ├── session/      # 選択中のモデルなど、対話中の状態を管理
         ├── service/      # モデル一覧の取得、モデル選択の保存、メッセージ送信
-        ├── configfile/   # ~/.plamo/config.toml の読み書き
+        ├── configfile/   # API キーなどの設定ファイルの読み込み
         └── plamoapi/     # PLaMo API との HTTP 通信
 ```
 
