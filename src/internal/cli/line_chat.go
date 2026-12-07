@@ -30,7 +30,11 @@ func runLineChat(ctx context.Context, input io.Reader, output io.Writer, reportE
 		if isExitCommand(command) {
 			return nil
 		}
-		if command != "" {
+		if isModelCommand(command) {
+			if reportError != nil {
+				reportError(errors.New("/model コマンドは端末の対話画面でのみ利用できます"))
+			}
+		} else if command != "" {
 			response, err := chatSession.SendMessage(ctx, line)
 			if err != nil {
 				reportError(err)
