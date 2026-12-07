@@ -61,17 +61,23 @@ src/
 
 ### Go の静的解析
 
-golangci-lint v2.15.0 を使います。公式リリースから OS と CPU に合うアーカイブを取得し、展開した `golangci-lint` を `PATH` が通っているディレクトリに置きます。 [公式リリース v2.15.0](https://github.com/golangci/golangci-lint/releases/tag/v2.15.0)
+golangci-lint のバージョンは `.tool-versions` で管理します。リポジトリのルートで mise を使ってインストールします。
 
-`src/` に Go モジュールとソースコードがある状態で、次のコマンドを実行します。
+```sh
+mise install golangci-lint
+```
+
+Homebrew 版の mise で Sigstore の TUF リポジトリに接続できない場合は、TLS 1.3 に対応した mise v2026.12.2 以降に更新します。 [mise v2026.12.2 のリリースノート](https://github.com/jdx/mise/releases/tag/v2026.12.2)
+
+静的解析は `src/` で実行します。
 
 ```sh
 cd src
-golangci-lint run ./...
+mise exec -- golangci-lint run ./...
 ```
 
-設定ファイルは、Go モジュールの作成前でもリポジトリのルートから検証できます。
+設定ファイルはリポジトリのルートから検証できます。
 
 ```sh
-golangci-lint config verify --config src/.golangci.yml
+mise exec -- golangci-lint config verify --config src/.golangci.yml
 ```
