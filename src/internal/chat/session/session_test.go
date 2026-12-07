@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yoshikyoto/plamo-ai/src/internal/chat/service"
@@ -10,18 +12,41 @@ import (
 
 // chatAPIStub はモデル一覧とチャット送信の結果をテストから指定できる API です。
 type chatAPIStub struct {
-	models      []service.Model
-	sendMessage func(ctx context.Context, modelID, prompt string) (string, error)
+	models         []service.Model
+	listCallsCount *int
+	sendMessage    func(ctx context.Context, modelID, prompt string) (string, error)
 }
 
-// ListModels はテスト用のモデル一覧をそのまま返します。
+// ListModels はテスト用のモデル一覧をそのまま返し、呼び出し回数を記録します。
 func (api chatAPIStub) ListModels(context.Context) ([]service.Model, error) {
+	if api.listCallsCount != nil {
+		*api.listCallsCount++
+	}
 	return api.models, nil
 }
 
 // SendMessage はテストに指定された送信処理を呼び出します。
 func (api chatAPIStub) SendMessage(ctx context.Context, modelID, prompt string) (string, error) {
 	return api.sendMessage(ctx, modelID, prompt)
+}
+
+// modelStoreStub はモデル設定の読み書きをテストから制御できる ModelStore です。
+type modelStoreStub struct {
+	loadedModelID string
+	loadError     error
+	savedModelIDs []string
+	saveError     error
+}
+
+// LoadSelectedModel はテストで設定したモデル ID とエラーを返します。
+func (store *modelStoreStub) LoadSelectedModel() (string, error) {
+	return store.loadedModelID, store.loadError
+}
+
+// SaveSelectedModel は保存要求されたモデル ID を記録し、テストで設定したエラーを返します。
+func (store *modelStoreStub) SaveSelectedModel(modelID string) error {
+	store.savedModelIDs = append(store.savedModelIDs, modelID)
+	return store.saveError
 }
 
 // TestInitializeSelectedModel は起動時の選択結果をセッションから取得できることを確認します。
@@ -59,16 +84,176 @@ func TestInitializeSelectedModel(t *testing.T) {
 			wantID: "model-z",
 		},
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			chatSession := New(service.New(chatAPIStub{models: test.models}))
-			if _, err := chatSession.Initialize(t.Context()); err != nil {
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			chatSession := New(service.New(chatAPIStub{models: testCase.models}))
+			_, err := chatSession.Initialize(t.Context())
+			if err != nil {
 				t.Fatalf("Initialize() error = %v", err)
 			}
-			if got := chatSession.SelectedModelID(); got != test.wantID {
-				t.Errorf("SelectedModelID() = %q, want %q", got, test.wantID)
+			got := chatSession.SelectedModelID()
+			if got != testCase.wantID {
+				t.Errorf("SelectedModelID() = %q, want %q", got, testCase.wantID)
 			}
 		})
+	}
+}
+
+// TestInitializeWithModelStore は保存済みモデル復元・フォールバック・読み込み失敗時の警告を確認します。
+func TestInitializeWithModelStore(t *testing.T) {
+	older, latest := int64(100), int64(200)
+	models := []service.Model{
+		{ID: "plamo-beta"},
+		{ID: "plamo-2.1-prime", Created: &older},
+		{ID: "plamo-3.1-prime", Created: &latest},
+	}
+
+	tests := []struct {
+		name          string
+		loadedModelID string
+		loadError     error
+		wantSelected  string
+		wantWarning   string
+	}{
+		{
+			name:          "restores saved model when present",
+			loadedModelID: "plamo-2.1-prime",
+			wantSelected:  "plamo-2.1-prime",
+		},
+		{
+			name:          "falls back to latest when saved model is absent",
+			loadedModelID: "plamo-retired",
+			wantSelected:  "plamo-3.1-prime",
+		},
+		{
+			name:         "records warning and falls back when config load fails",
+			loadError:    errors.New("invalid toml"),
+			wantSelected: "plamo-3.1-prime",
+			wantWarning:  "invalid toml",
+		},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			store := &modelStoreStub{
+				loadedModelID: testCase.loadedModelID,
+				loadError:     testCase.loadError,
+			}
+			chatService := service.NewWithModelStore(chatAPIStub{models: models}, store)
+			chatSession := New(chatService)
+
+			_, err := chatSession.Initialize(t.Context())
+			if err != nil {
+				t.Fatalf("Initialize() error = %v", err)
+			}
+			if chatSession.SelectedModelID() != testCase.wantSelected {
+				t.Errorf("SelectedModelID() = %q, want %q", chatSession.SelectedModelID(), testCase.wantSelected)
+			}
+			if len(store.savedModelIDs) != 0 {
+				t.Errorf("Initialize() should not save model, saved = %v", store.savedModelIDs)
+			}
+
+			warning := chatSession.InitializeWarning()
+			if testCase.wantWarning == "" {
+				if warning != nil {
+					t.Errorf("InitializeWarning() = %v, want nil", warning)
+				}
+				return
+			}
+			if warning == nil || !strings.Contains(warning.Error(), testCase.wantWarning) {
+				t.Errorf("InitializeWarning() = %v, want it to contain %q", warning, testCase.wantWarning)
+			}
+		})
+	}
+}
+
+// TestAvailableModelIDsAndSelectModel はキャッシュされた一覧の並び順・切り替え・保存を確認します。
+func TestAvailableModelIDsAndSelectModel(t *testing.T) {
+	older, latest := int64(100), int64(200)
+	listCalls := 0
+	var sentModelIDs []string
+	api := chatAPIStub{
+		models: []service.Model{
+			{ID: "plamo-beta"},
+			{ID: "plamo-2.1-prime", Created: &older},
+			{ID: "plamo-3.1-prime", Created: &latest},
+		},
+		listCallsCount: &listCalls,
+		sendMessage: func(_ context.Context, modelID, _ string) (string, error) {
+			sentModelIDs = append(sentModelIDs, modelID)
+			return "ok", nil
+		},
+	}
+	store := &modelStoreStub{}
+	chatSession := New(service.NewWithModelStore(api, store))
+
+	_, err := chatSession.Initialize(t.Context())
+	if err != nil {
+		t.Fatalf("Initialize() error = %v", err)
+	}
+
+	wantOrder := []string{"plamo-3.1-prime", "plamo-2.1-prime", "plamo-beta"}
+	gotOrder := chatSession.AvailableModelIDs()
+	if !slices.Equal(gotOrder, wantOrder) {
+		t.Errorf("AvailableModelIDs() = %v, want %v", gotOrder, wantOrder)
+	}
+
+	err = chatSession.SelectModel("plamo-2.1-prime")
+	if err != nil {
+		t.Fatalf("SelectModel() error = %v", err)
+	}
+	if chatSession.SelectedModelID() != "plamo-2.1-prime" {
+		t.Errorf("SelectedModelID() = %q, want plamo-2.1-prime", chatSession.SelectedModelID())
+	}
+	if !slices.Equal(store.savedModelIDs, []string{"plamo-2.1-prime"}) {
+		t.Errorf("savedModelIDs = %v, want [plamo-2.1-prime]", store.savedModelIDs)
+	}
+
+	_, err = chatSession.SendMessage(t.Context(), "こんにちは")
+	if err != nil {
+		t.Fatalf("SendMessage() error = %v", err)
+	}
+	if !slices.Equal(sentModelIDs, []string{"plamo-2.1-prime"}) {
+		t.Errorf("sentModelIDs = %v, want [plamo-2.1-prime]", sentModelIDs)
+	}
+	if listCalls != 1 {
+		t.Errorf("ListModels call count = %d, want 1", listCalls)
+	}
+}
+
+// TestSelectModelErrors は未知モデルの拒否と保存失敗時の挙動を確認します。
+func TestSelectModelErrors(t *testing.T) {
+	older, latest := int64(100), int64(200)
+	models := []service.Model{
+		{ID: "plamo-2.1-prime", Created: &older},
+		{ID: "plamo-3.1-prime", Created: &latest},
+	}
+	saveFailure := errors.New("disk full")
+	store := &modelStoreStub{saveError: saveFailure}
+	chatSession := New(service.NewWithModelStore(chatAPIStub{models: models}, store))
+
+	_, err := chatSession.Initialize(t.Context())
+	if err != nil {
+		t.Fatalf("Initialize() error = %v", err)
+	}
+
+	err = chatSession.SelectModel("plamo-unknown")
+	if err == nil {
+		t.Fatal("SelectModel() with unknown model succeeded, want error")
+	}
+	if chatSession.SelectedModelID() != "plamo-3.1-prime" {
+		t.Errorf("SelectedModelID() changed to %q on unknown model", chatSession.SelectedModelID())
+	}
+	if len(store.savedModelIDs) != 0 {
+		t.Errorf("unknown model should not be saved, saved = %v", store.savedModelIDs)
+	}
+
+	err = chatSession.SelectModel("plamo-2.1-prime")
+	if !errors.Is(err, saveFailure) {
+		t.Fatalf("SelectModel() error = %v, want %v", err, saveFailure)
+	}
+	if chatSession.SelectedModelID() != "plamo-2.1-prime" {
+		t.Errorf("SelectedModelID() = %q, want plamo-2.1-prime even when save fails", chatSession.SelectedModelID())
 	}
 }
 
@@ -97,10 +282,12 @@ func TestSendMessage(t *testing.T) {
 		},
 	}
 	chatSession := New(service.New(api))
-	if _, err := chatSession.Initialize(t.Context()); err != nil {
+	_, err := chatSession.Initialize(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := chatSession.SendMessage(t.Context(), prompts[0]); err != apiError {
+	_, err = chatSession.SendMessage(t.Context(), prompts[0])
+	if err != apiError {
 		t.Fatalf("first SendMessage error = %v, want the API error", err)
 	}
 	response, err := chatSession.SendMessage(t.Context(), prompts[1])
@@ -119,7 +306,8 @@ func TestSendMessageRequiresModel(t *testing.T) {
 		return "", nil
 	}}
 	chatSession := New(service.New(api))
-	if _, err := chatSession.SendMessage(t.Context(), "プロンプト"); err == nil {
+	_, err := chatSession.SendMessage(t.Context(), "プロンプト")
+	if err == nil {
 		t.Fatal("SendMessage succeeded without selecting a model")
 	}
 }
