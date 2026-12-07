@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 )
 
@@ -111,6 +112,23 @@ func SelectInitialModelWithSaved(models []Model, savedModelID string) (Model, er
 		}
 	}
 	return SelectInitialModel(models)
+}
+
+// SelectModelByID はモデル一覧から指定された ID に一致するモデルを返します。
+// モデル一覧が空の場合、ID が空の場合、または一覧に一致するモデルが存在しない場合はエラーを返します。
+func SelectModelByID(models []Model, modelID string) (Model, error) {
+	if len(models) == 0 {
+		return Model{}, errors.New("モデル一覧が空です")
+	}
+	if modelID == "" {
+		return Model{}, errors.New("モデル ID が指定されていません")
+	}
+	for _, candidate := range models {
+		if candidate.ID == modelID {
+			return candidate, nil
+		}
+	}
+	return Model{}, fmt.Errorf("モデル %q は利用可能な一覧にありません", modelID)
 }
 
 // SortModelsForDisplay はモデル一覧を表示順に並べ替えた新しいスライスを返します。

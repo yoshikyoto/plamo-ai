@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -114,6 +115,77 @@ func TestSelectInitialModelWithSaved(t *testing.T) {
 			}
 			if selected.ID != testCase.wantModelID {
 				t.Errorf("SelectInitialModelWithSaved().ID = %q, want %q", selected.ID, testCase.wantModelID)
+			}
+		})
+	}
+}
+
+// TestSelectModelByID は指定されたモデル ID による検索と検証エラーを確認します。
+func TestSelectModelByID(t *testing.T) {
+	models := []Model{
+		{ID: "plamo-2.0-prime", Created: int64Pointer(100)},
+		{ID: "plamo-3.1-prime", Created: int64Pointer(300)},
+		{ID: "plamo-beta", Created: nil},
+	}
+
+	tests := []struct {
+		name           string
+		models         []Model
+		modelID        string
+		wantModelID    string
+		wantError      bool
+		wantErrContain string
+	}{
+		{
+			name:        "selects matching model by ID",
+			models:      models,
+			modelID:     "plamo-2.0-prime",
+			wantModelID: "plamo-2.0-prime",
+		},
+		{
+			name:        "selects matching model even when created is nil",
+			models:      models,
+			modelID:     "plamo-beta",
+			wantModelID: "plamo-beta",
+		},
+		{
+			name:           "returns error when model ID does not exist",
+			models:         models,
+			modelID:        "plamo-unknown",
+			wantError:      true,
+			wantErrContain: "plamo-unknown",
+		},
+		{
+			name:      "returns error when model list is empty",
+			models:    nil,
+			modelID:   "plamo-3.1-prime",
+			wantError: true,
+		},
+		{
+			name:      "returns error when model ID is empty",
+			models:    models,
+			modelID:   "",
+			wantError: true,
+		},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			selected, err := SelectModelByID(testCase.models, testCase.modelID)
+			if testCase.wantError {
+				if err == nil {
+					t.Fatalf("SelectModelByID() error = nil, want error")
+				}
+				if testCase.wantErrContain != "" && !strings.Contains(err.Error(), testCase.wantErrContain) {
+					t.Errorf("SelectModelByID() error = %q, want substring %q", err.Error(), testCase.wantErrContain)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("SelectModelByID() error = %v, want nil", err)
+			}
+			if selected.ID != testCase.wantModelID {
+				t.Errorf("SelectModelByID().ID = %q, want %q", selected.ID, testCase.wantModelID)
 			}
 		})
 	}
