@@ -25,26 +25,42 @@ type chatResponse struct {
 
 // chatScreen は対話画面の会話履歴、入力欄、送信中の状態を保持します。
 type chatScreen struct {
-	ctx           context.Context
-	modelID       string
-	sendMessage   func(context.Context, string) (string, error)
-	reportError   func(error)
-	input         textarea.Model
-	history       viewport.Model
-	messages      []string
-	width         int
-	height        int
-	contentHeight int
-	waiting       bool
+	ctx             context.Context
+	modelID         string
+	availableModels func() []string
+	selectModel     func(string) error
+	sendMessage     func(context.Context, string) (string, error)
+	reportError     func(error)
+	input           textarea.Model
+	history         viewport.Model
+	messages        []string
+	selector        modelSelector
+	selectingModel  bool
+	width           int
+	height          int
+	contentHeight   int
+	waiting         bool
 }
 
 // runChatScreen は端末を使う対話モードを実行します。
 func runChatScreen(ctx context.Context, input io.Reader, output io.Writer, reportError func(error), chatSession *session.Session) error {
 	chatContext, cancel := context.WithCancel(ctx)
 	defer cancel()
-	model := newChatScreen(chatContext, chatSession.SelectedModelID(), chatSession.SendMessage, reportError)
+	model := newChatScreenWithModelSelection(
+		chatContext,
+		chatSession.SelectedModelID(),
+		chatSession.AvailableModelIDs,
+		chatSession.SelectModel,
+		chatSession.SendMessage,
+		reportError,
+	)
+	warning := chatSession.InitializeWarning()
+	if warning != nil {
+		model.appendMessage("警告 " + warning.Error())
+	}
 	program := tea.NewProgram(model, tea.WithInput(input), tea.WithOutput(output), tea.WithContext(chatContext))
-	if _, err := program.Run(); err != nil {
+	_, err := program.Run()
+	if err != nil {
 		return fmt.Errorf("対話画面を実行できませんでした（%w）", err)
 	}
 	return nil
@@ -52,6 +68,18 @@ func runChatScreen(ctx context.Context, input io.Reader, output io.Writer, repor
 
 // newChatScreen は初期モデルで空の対話画面を準備します。
 func newChatScreen(ctx context.Context, modelID string, sendMessage func(context.Context, string) (string, error), reportError func(error)) *chatScreen {
+	return newChatScreenWithModelSelection(ctx, modelID, nil, nil, sendMessage, reportError)
+}
+
+// newChatScreenWithModelSelection はモデル選択機能付きの対話画面を準備します。
+func newChatScreenWithModelSelection(
+	ctx context.Context,
+	modelID string,
+	availableModels func() []string,
+	selectModel func(string) error,
+	sendMessage func(context.Context, string) (string, error),
+	reportError func(error),
+) *chatScreen {
 	history := viewport.New()
 	history.SoftWrap = true
 	history.FillHeight = true
@@ -67,12 +95,14 @@ func newChatScreen(ctx context.Context, modelID string, sendMessage func(context
 	input.SetHeight(1)
 	input.KeyMap.InsertNewline.SetKeys("ctrl+j", "shift+enter")
 	return &chatScreen{
-		ctx:         ctx,
-		modelID:     modelID,
-		sendMessage: sendMessage,
-		reportError: reportError,
-		input:       input,
-		history:     history,
+		ctx:             ctx,
+		modelID:         modelID,
+		availableModels: availableModels,
+		selectModel:     selectModel,
+		sendMessage:     sendMessage,
+		reportError:     reportError,
+		input:           input,
+		history:         history,
 	}
 }
 
@@ -83,13 +113,18 @@ func (model *chatScreen) Init() tea.Cmd {
 
 // Update は端末操作とチャットの応答を処理します。
 func (model *chatScreen) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	if model.selectingModel {
+		return model.updateModelSelector(message)
+	}
 	switch event := message.(type) {
 	case tea.WindowSizeMsg:
 		return model, model.resize(event)
 	case chatResponse:
 		model.waiting = false
 		if event.err != nil {
-			model.reportError(event.err)
+			if model.reportError != nil {
+				model.reportError(event.err)
+			}
 			model.appendMessage("エラー " + event.err.Error())
 			return model, tea.ClearScreen
 		}
@@ -124,8 +159,66 @@ func (model *chatScreen) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	return model, command
 }
 
+// updateModelSelector はモデル選択 UI を表示している間の操作を処理します。
+func (model *chatScreen) updateModelSelector(message tea.Msg) (tea.Model, tea.Cmd) {
+	switch event := message.(type) {
+	case tea.WindowSizeMsg:
+		command := model.resize(event)
+		model.selector.resize(model.width, model.height)
+		return model, command
+	case chatResponse:
+		model.waiting = false
+		if event.err != nil {
+			if model.reportError != nil {
+				model.reportError(event.err)
+			}
+			model.appendMessage("エラー " + event.err.Error())
+			return model, tea.ClearScreen
+		}
+		model.appendMessage(event.text)
+		return model, nil
+	case tea.MouseWheelMsg:
+		if event.Button == tea.MouseWheelUp {
+			model.selector.moveUp()
+		}
+		if event.Button == tea.MouseWheelDown {
+			model.selector.moveDown()
+		}
+		return model, nil
+	case tea.KeyPressMsg:
+		switch event.String() {
+		case "ctrl+c":
+			return model, tea.Quit
+		case "esc":
+			model.selectingModel = false
+			return model, nil
+		case "up", "k":
+			model.selector.moveUp()
+			return model, nil
+		case "down", "j":
+			model.selector.moveDown()
+			return model, nil
+		case "pgup":
+			model.selector.pageUp()
+			return model, nil
+		case "pgdown":
+			model.selector.pageDown()
+			return model, nil
+		case "enter":
+			return model, model.confirmModelSelection()
+		}
+	}
+	return model, nil
+}
+
 // View はモデル ID、会話欄、画面下部の入力欄を描画します。
 func (model *chatScreen) View() tea.View {
+	if model.selectingModel {
+		view := tea.NewView(model.selector.render())
+		view.AltScreen = true
+		view.MouseMode = tea.MouseModeCellMotion
+		return view
+	}
 	var rows []string
 	if model.height >= 2 {
 		heading := "モデル " + ansi.Strip(model.modelID)
@@ -233,6 +326,12 @@ func (model *chatScreen) submitPrompt() tea.Cmd {
 	if command == "" || model.waiting {
 		return nil
 	}
+	if isModelCommand(command) {
+		model.input.Reset()
+		model.resizeHistory(model.history.AtBottom())
+		model.openModelSelector()
+		return nil
+	}
 	model.waiting = true
 	model.appendMessage("> " + strings.ReplaceAll(prompt, "\n", "\n  "))
 	model.input.Reset()
@@ -242,4 +341,43 @@ func (model *chatScreen) submitPrompt() tea.Cmd {
 		response, err := sendMessage(ctx, prompt)
 		return chatResponse{text: response, err: err}
 	}
+}
+
+// openModelSelector は起動時に取得済みのモデル一覧で選択 UI を開きます。
+func (model *chatScreen) openModelSelector() {
+	if model.availableModels == nil {
+		return
+	}
+	modelIDs := model.availableModels()
+	if len(modelIDs) == 0 {
+		model.appendMessage("エラー 選択できるモデルがありません")
+		return
+	}
+	model.selector.open(modelIDs, model.modelID, model.width, model.height)
+	model.selectingModel = true
+}
+
+// confirmModelSelection は選択中のモデルを確定して対話画面に戻ります。
+func (model *chatScreen) confirmModelSelection() tea.Cmd {
+	chosenModelID := model.selector.selectedID()
+	model.selectingModel = false
+	if chosenModelID == "" || chosenModelID == model.modelID {
+		return nil
+	}
+	if model.selectModel == nil {
+		model.modelID = chosenModelID
+		model.appendMessage("モデルを " + chosenModelID + " に切り替えました")
+		return nil
+	}
+	err := model.selectModel(chosenModelID)
+	model.modelID = chosenModelID
+	model.appendMessage("モデルを " + chosenModelID + " に切り替えました")
+	if err != nil {
+		if model.reportError != nil {
+			model.reportError(err)
+		}
+		model.appendMessage("エラー " + err.Error())
+		return tea.ClearScreen
+	}
+	return nil
 }

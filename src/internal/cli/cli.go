@@ -20,6 +20,10 @@ func Run(ctx context.Context, input io.Reader, output io.Writer, reportError fun
 	if err != nil {
 		return err
 	}
+	warning := chatSession.InitializeWarning()
+	if warning != nil && reportError != nil {
+		reportError(warning)
+	}
 	if prompt != "" {
 		return runSinglePrompt(ctx, output, chatSession, prompt)
 	}

@@ -49,3 +49,8 @@ func writeResponse(output io.Writer, response string) error {
 func isExitCommand(prompt string) bool {
 	return prompt == "/exit" || prompt == "/quit"
 }
+
+// isModelCommand はモデル選択 UI を開くコマンドを判定します。
+func isModelCommand(prompt string) bool {
+	return prompt == "/model"
+}

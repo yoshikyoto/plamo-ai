@@ -19,11 +19,17 @@ import (
 // main は CLI を起動し、処理の結果を終了コードとして返します。
 func main() {
 	httpClient := &http.Client{}
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr, configfile.LoadAPIKey, httpClient))
+	modelStore := configfile.NewModelStore()
+	os.Exit(runWithModelStore(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr, configfile.LoadAPIKey, modelStore, httpClient))
 }
 
 // run は引数を検証して CLI を実行し、終了コードを返します。
 func run(ctx context.Context, arguments []string, input io.Reader, output, errorOutput io.Writer, loadAPIKey func() (string, error), httpClient *http.Client) int {
+	return runWithModelStore(ctx, arguments, input, output, errorOutput, loadAPIKey, nil, httpClient)
+}
+
+// runWithModelStore はモデル設定ストアを指定して CLI を実行し、終了コードを返します。
+func runWithModelStore(ctx context.Context, arguments []string, input io.Reader, output, errorOutput io.Writer, loadAPIKey func() (string, error), modelStore service.ModelStore, httpClient *http.Client) int {
 	prompt, err := cli.ParsePrompt(arguments)
 	if err != nil {
 		_, _ = fmt.Fprintln(errorOutput, err)
@@ -33,7 +39,7 @@ func run(ctx context.Context, arguments []string, input io.Reader, output, error
 	apiKey, err := loadAPIKey()
 	if err == nil {
 		apiClient := plamoapi.NewClient(httpClient, apiKey)
-		chatService := service.New(apiClient)
+		chatService := service.NewWithModelStore(apiClient, modelStore)
 		chatSession := session.New(chatService)
 		err = cli.Run(ctx, input, output, func(err error) {
 			writeError(errorOutput, err)
