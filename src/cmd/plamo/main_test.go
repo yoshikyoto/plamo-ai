@@ -25,6 +25,7 @@ func TestRun(t *testing.T) {
 
 	tests := []struct {
 		name           string
+		arguments      []string
 		statusCode     int
 		body           string
 		keyError       error
@@ -71,6 +72,13 @@ func TestRun(t *testing.T) {
 			wantExitCode: 1,
 		},
 		{
+			name:         "single prompt reports missing key before contacting API",
+			arguments:    []string{"JSON とはなんですか"},
+			keyError:     errors.New("PLAMO_API_KEY を設定するか、~/.plamo/api_key.txt に API キーを 1 行で保存してください"),
+			wantError:    "PLAMO_API_KEY",
+			wantExitCode: 1,
+		},
+		{
 			name:         "reports unsafe permissions before contacting API",
 			keyError:     errors.New("~/.plamo/api_key.txt の権限を 0600 に変更してください"),
 			wantError:    "0600",
@@ -101,7 +109,7 @@ func TestRun(t *testing.T) {
 			})}
 
 			var output, errorOutput strings.Builder
-			exitCode := run(t.Context(), &output, &errorOutput, loadAPIKey, httpClient)
+			exitCode := run(t.Context(), test.arguments, &output, &errorOutput, loadAPIKey, httpClient)
 			if exitCode != test.wantExitCode {
 				t.Errorf("exit code = %d, want %d", exitCode, test.wantExitCode)
 			}

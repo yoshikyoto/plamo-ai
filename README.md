@@ -8,13 +8,17 @@ PLaMo（プラモ）は、Preferred Networks が開発する、日本語の理�
 
 PLaMo API コンソールで発行したキーを環境変数 `PLAMO_API_KEY` に設定します。環境変数が空の場合は `~/.plamo/api_key.txt` から読み込むため、ファイルにはキーを 1 行で保存してください。`~/.plamo` の権限は `0700`、`api_key.txt` の権限は `0600` に設定します。
 
-`plamo` を起動すると、作成時刻が最新のモデルを初期選択し、利用可能なモデルの ID を API の応答順で 1 行ずつ表示して終了します。モデル一覧が空か、全モデルの作成時刻が欠けている場合は、標準エラー出力に原因を表示して終了コード `1` で終了します。
+プロンプトを引数に渡すと、作成時刻が最新のモデルに 1 回送信します。生成が完了すると応答テキストを標準出力に表示して終了します。
 
 ```sh
-plamo
+plamo "JSON とはなんですか"
 ```
 
-対話モードと引数による単発実行は [Issue #5](https://github.com/yoshikyoto/plamo-ai/issues/5) で、Deep Research は [Issue #7](https://github.com/yoshikyoto/plamo-ai/issues/7) で扱います。
+複数の引数や空のプロンプトを渡すと、標準エラー出力に入力エラーを表示して終了コード `2` で終了します。チャット API がエラー本文を返すと、その本文を標準エラー出力に表示して終了コード `1` で終了します。
+
+引数なしで `plamo` を起動すると、利用可能なモデルの ID を API の応答順で 1 行ずつ表示して終了します。モデル一覧が空か、全モデルの作成時刻が欠けている場合は、標準エラー出力に原因を表示して終了コード `1` で終了します。
+
+対話モードは [Issue #5](https://github.com/yoshikyoto/plamo-ai/issues/5) で、Deep Research は [Issue #7](https://github.com/yoshikyoto/plamo-ai/issues/7) で扱います。
 
 ## ディレクトリ
 
