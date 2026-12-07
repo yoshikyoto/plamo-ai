@@ -9,11 +9,11 @@ import (
 	"github.com/yoshikyoto/plamo-ai/src/internal/chat/session"
 )
 
-// Run はモデルの ID を取得元の順序で 1 行ずつ出力します。
+// Run は初期モデルを選択した後、モデル一覧の ID を取得元の順序で 1 行ずつ出力します。
 func Run(ctx context.Context, output io.Writer, chatSession *session.Session) error {
-	models, err := chatSession.ListModels(ctx)
+	models, err := chatSession.Initialize(ctx)
 	if err != nil {
-		return fmt.Errorf("モデル一覧を取得できませんでした（%w）", err)
+		return err
 	}
 
 	for _, model := range models {

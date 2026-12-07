@@ -41,9 +41,19 @@ func TestRun(t *testing.T) {
 			wantCallsToAPI: 1,
 		},
 		{
-			name:           "empty list succeeds with no output",
+			name:           "empty list fails with no stdout output",
 			statusCode:     http.StatusOK,
 			body:           `{"data":[]}`,
+			wantError:      "モデル一覧が空です",
+			wantExitCode:   1,
+			wantCallsToAPI: 1,
+		},
+		{
+			name:           "list without creation times fails with no stdout output",
+			statusCode:     http.StatusOK,
+			body:           `{"data":[{"id":"missing"},{"id":"null","created":null}]}`,
+			wantError:      "全モデルに作成時刻（created）がありません",
+			wantExitCode:   1,
 			wantCallsToAPI: 1,
 		},
 		{
