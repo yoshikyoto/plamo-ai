@@ -2,3 +2,10 @@ version: "2"
 
 linters:
   default: standard
+  settings:
+    staticcheck:
+      # Staticcheck の全チェックを有効にし、以下の2件を除外する。
+      checks:
+        - all
+        - -ST1000 # パッケージコメントの欠落や、「Package パッケージ名」で始まらないコメントを指摘する。
+        - -ST1005 # エラー文の先頭の不要な大文字や、末尾の句読点・改行を指摘する。
