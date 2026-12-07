@@ -4,15 +4,18 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 
-	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yoshikyoto/plamo-ai/src/internal/chat/session"
 )
+
+const chatInputHelp = "Enter で送信   Ctrl+J で改行"
 
 // chatResponse はチャット送信の完了を画面に伝えます。
 type chatResponse struct {
@@ -22,16 +25,17 @@ type chatResponse struct {
 
 // chatScreen は対話画面の会話履歴、入力欄、送信中の状態を保持します。
 type chatScreen struct {
-	ctx         context.Context
-	modelID     string
-	sendMessage func(context.Context, string) (string, error)
-	reportError func(error)
-	input       textinput.Model
-	history     viewport.Model
-	messages    []string
-	width       int
-	height      int
-	waiting     bool
+	ctx           context.Context
+	modelID       string
+	sendMessage   func(context.Context, string) (string, error)
+	reportError   func(error)
+	input         textarea.Model
+	history       viewport.Model
+	messages      []string
+	width         int
+	height        int
+	contentHeight int
+	waiting       bool
 }
 
 // runChatScreen は端末を使う対話モードを実行します。
@@ -52,12 +56,22 @@ func newChatScreen(ctx context.Context, modelID string, sendMessage func(context
 	history.SoftWrap = true
 	history.FillHeight = true
 	history.MouseWheelEnabled = true
+	input := textarea.New()
+	input.Prompt = ""
+	input.ShowLineNumbers = false
+	input.DynamicHeight = true
+	input.MaxHeight = 1
+	// MaxContentHeight が 0 だと、表示上限が下書きの行数にも適用されます。
+	input.MaxContentHeight = math.MaxInt
+	input.MaxWidth = 0
+	input.SetHeight(1)
+	input.KeyMap.InsertNewline.SetKeys("ctrl+j", "shift+enter")
 	return &chatScreen{
 		ctx:         ctx,
 		modelID:     modelID,
 		sendMessage: sendMessage,
 		reportError: reportError,
-		input:       textinput.New(),
+		input:       input,
 		history:     history,
 	}
 }
@@ -71,8 +85,7 @@ func (model *chatScreen) Init() tea.Cmd {
 func (model *chatScreen) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch event := message.(type) {
 	case tea.WindowSizeMsg:
-		model.resize(event.Width, event.Height)
-		return model, nil
+		return model, model.resize(event)
 	case chatResponse:
 		model.waiting = false
 		if event.err != nil {
@@ -84,6 +97,10 @@ func (model *chatScreen) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return model, nil
 	case tea.MouseWheelMsg:
 		return model, model.scrollHistory(event)
+	case tea.PasteMsg:
+		// textarea は CR と LF を別々に改行に変換するため、CRLF を先にまとめます。
+		event.Content = strings.ReplaceAll(event.Content, "\r\n", "\n")
+		message = event
 	case tea.KeyPressMsg:
 		switch event.String() {
 		case "ctrl+c":
@@ -98,8 +115,12 @@ func (model *chatScreen) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return model, model.submitPrompt()
 		}
 	}
+	previousHeight := model.input.Height()
 	var command tea.Cmd
 	model.input, command = model.input.Update(message)
+	if model.input.Height() != previousHeight {
+		model.resizeHistory(model.history.AtBottom())
+	}
 	return model, command
 }
 
@@ -113,14 +134,15 @@ func (model *chatScreen) View() tea.View {
 		}
 		rows = append(rows, ansi.Truncate(heading, model.width, ""))
 	}
-	if model.height >= 4 {
+	if model.history.Height() > 0 {
 		rows = append(rows, model.history.View())
-	}
-	if model.height >= 3 {
 		rows = append(rows, strings.Repeat("─", model.width))
 	}
-	if model.height >= 1 {
-		rows = append(rows, ansi.Truncate(model.input.View(), model.width, ""))
+	if model.height >= 1 && model.width >= 1 {
+		rows = append(rows, model.input.View())
+	}
+	if model.showInputHelp() {
+		rows = append(rows, chatInputHelp)
 	}
 	view := tea.NewView(strings.Join(rows, "\n"))
 	view.AltScreen = true
@@ -128,14 +150,58 @@ func (model *chatScreen) View() tea.View {
 	return view
 }
 
+// showInputHelp は操作案内を収める幅と高さがあるかを判定します。
+func (model *chatScreen) showInputHelp() bool {
+	return model.height >= 5 && model.width >= ansi.StringWidth(chatInputHelp)
+}
+
+// chatInputPrompt は先頭行の入力記号と、折り返し行や改行後の字下げを返します。
+func chatInputPrompt(info textarea.PromptInfo) string {
+	if info.LineNumber == 0 {
+		return "> "
+	}
+	return "  "
+}
+
 // resize は端末の大きさに合わせて、入力欄を最下部に配置します。
-func (model *chatScreen) resize(width, height int) {
+func (model *chatScreen) resize(event tea.WindowSizeMsg) tea.Cmd {
 	wasAtBottom := model.history.AtBottom()
-	model.width, model.height = width, height
-	model.history.SetWidth(width)
-	model.history.SetHeight(max(0, height-3))
-	model.input.SetWidth(max(1, width-2))
-	if wasAtBottom {
+	model.width, model.height = event.Width, event.Height
+	model.contentHeight = model.height
+	if model.height >= 2 {
+		model.contentHeight-- // モデル名
+	}
+	if model.height >= 4 {
+		model.contentHeight-- // 会話欄と入力欄の区切り線
+	}
+	if model.showInputHelp() {
+		model.contentHeight-- // 操作案内
+	}
+	model.input.MaxHeight = max(1, model.contentHeight-1) // 会話欄の 1 行を確保する。
+	if model.height < 4 {
+		model.input.MaxHeight = max(1, model.contentHeight)
+	}
+	if model.width >= 4 {
+		model.input.SetPromptFunc(2, chatInputPrompt)
+	} else {
+		model.input.SetPromptFunc(0, nil)
+	}
+	model.input.SetWidth(model.width)
+	var command tea.Cmd
+	model.input, command = model.input.Update(event)
+	model.history.SetWidth(max(1, model.width))
+	model.resizeHistory(wasAtBottom)
+	return command
+}
+
+// resizeHistory は残りの高さを会話欄に割り当て、スクロール位置を調整します。
+func (model *chatScreen) resizeHistory(wasAtBottom bool) {
+	historyHeight := 0
+	if model.height >= 4 {
+		historyHeight = model.contentHeight - model.input.Height()
+	}
+	model.history.SetHeight(historyHeight)
+	if wasAtBottom || model.history.PastBottom() {
 		model.history.GotoBottom()
 	}
 }
@@ -168,8 +234,9 @@ func (model *chatScreen) submitPrompt() tea.Cmd {
 		return nil
 	}
 	model.waiting = true
+	model.appendMessage("> " + strings.ReplaceAll(prompt, "\n", "\n  "))
 	model.input.Reset()
-	model.appendMessage("> " + prompt)
+	model.resizeHistory(model.history.AtBottom())
 	ctx, sendMessage := model.ctx, model.sendMessage
 	return func() tea.Msg {
 		response, err := sendMessage(ctx, prompt)
