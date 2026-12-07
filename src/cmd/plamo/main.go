@@ -30,7 +30,7 @@ func run(ctx context.Context, arguments []string, input io.Reader, output, error
 
 // runWithModelStore はモデル設定ストアを指定して CLI を実行し、終了コードを返します。
 func runWithModelStore(ctx context.Context, arguments []string, input io.Reader, output, errorOutput io.Writer, loadAPIKey func() (string, error), modelStore service.ModelStore, httpClient *http.Client) int {
-	prompt, err := cli.ParsePrompt(arguments)
+	options, err := cli.ParseOptions(arguments)
 	if err != nil {
 		_, _ = fmt.Fprintln(errorOutput, err)
 		return 2
@@ -43,7 +43,7 @@ func runWithModelStore(ctx context.Context, arguments []string, input io.Reader,
 		chatSession := session.New(chatService)
 		err = cli.Run(ctx, input, output, func(err error) {
 			writeError(errorOutput, err)
-		}, chatSession, prompt)
+		}, chatSession, options)
 	}
 	if err != nil {
 		writeError(errorOutput, err)
