@@ -14,4 +14,4 @@ description: リポジトリ用の GitHub Project を作成するときに使用
   * `human-design-review`
   * `human-code-review`
   * `human-review`
-* どれか一つラベルが付与されている Issue だけを確認できる Review ビューを TAble レイアウトで作成する
+* どれか一つラベルが付与されている Issue だけを確認できる Review ビューを Table レイアウトで作成する
