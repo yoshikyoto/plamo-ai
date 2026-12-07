@@ -13,9 +13,9 @@ import (
 )
 
 // Run は初期モデルを選択し、単発実行または対話モードを開始します。
-func Run(ctx context.Context, input io.Reader, output io.Writer, reportError func(error), chatSession *session.Session, prompt string) error {
+func Run(ctx context.Context, input io.Reader, output io.Writer, reportError func(error), chatSession *session.Session, options Options) error {
 	startupContext, cancelStartup := context.WithTimeout(ctx, 10*time.Second)
-	_, err := chatSession.Initialize(startupContext)
+	_, err := chatSession.InitializeWithModel(startupContext, options.ModelID)
 	cancelStartup()
 	if err != nil {
 		return err
@@ -24,8 +24,8 @@ func Run(ctx context.Context, input io.Reader, output io.Writer, reportError fun
 	if warning != nil && reportError != nil {
 		reportError(warning)
 	}
-	if prompt != "" {
-		return runSinglePrompt(ctx, output, chatSession, prompt)
+	if options.Prompt != "" {
+		return runSinglePrompt(ctx, output, chatSession, options.Prompt)
 	}
 
 	if isTerminal(input) && isTerminal(output) {
