@@ -94,3 +94,38 @@ JSON はデータをテキストで表す形式です。
 今回必要な入力は、シェルから受け取る 1 個のプロンプトか、対話モードでの改行ごとの入力。`os.Args` でモードと引数の個数を判定し、`bufio.Reader.ReadString('\n')` で対話の 1 行を読み取れる。改行のない最終行も EOF と一緒に受け取れるため、残った入力を一度処理してから終了する仕様を実装できる。 [Go の os リファレンス](https://pkg.go.dev/os#hdr-Variables)・[Go の bufio リファレンス](https://pkg.go.dev/bufio#Reader.ReadString)
 
 候補の中では、Cobra のコマンド別ヘルプ、Kong の引数定義とヘルプの一体化、Liner の画面構成を保ったまま入力編集を拡張できる点、Bubble Tea の会話欄と入力欄を描き分けられる点が、それぞれ別の要件に適している。
+
+## 入力欄を固定する場合の追加調査
+
+端末内の対話画面を上下に分け、会話をさかのぼっている間も入力欄を最下部に表示する構成を調べた。画面表示用の会話は起動中にメモリに保持し、API にはその回の入力だけをメッセージとして送る。
+
+### 画面ライブラリの比較
+
+| 候補 | GitHub スター数 | 固定入力欄とスクロール | PLaMo CLI 側で扱う処理 |
+| --- | ---: | --- | --- |
+| **Bubble Tea + Bubbles** | 46,075 / 9,094 | `viewport` と `textinput` を上下に描画する。`viewport` はページ送りとマウスホイールに対応。公式チャット例には入力欄の配置と端末サイズ変更の処理がある。 | ページ送りを会話欄に渡して入力欄のフォーカスを維持する。応答を受け取ったときは、その時点で最下部を見ている場合だけ新着に追従する。API 呼び出しは `tea.Cmd` で行い、結果を画面の更新に渡せる。 [公式チャット例](https://github.com/charmbracelet/bubbletea/blob/main/examples/chat/main.go)・[viewport](https://pkg.go.dev/charm.land/bubbles/v2/viewport)・[tea.Cmd](https://pkg.go.dev/charm.land/bubbletea/v2#Cmd)・[Bubbles](https://github.com/charmbracelet/bubbles) |
+| **tview** | 14,169 | `Flex` の下段を固定し、`TextView` を上段、`InputField` を下段に置く。`TextView` にスクロールと折り返しがある。 | アプリの入力処理でページ送りを `TextView` に渡す。API 呼び出しは画面の処理とは別の goroutine で行い、応答を `QueueUpdateDraw` で反映する。 [縦配置とサイズ指定](https://pkg.go.dev/github.com/rivo/tview#Flex.AddItem)・[TextView](https://pkg.go.dev/github.com/rivo/tview#TextView)・[画面更新](https://pkg.go.dev/github.com/rivo/tview#Application.QueueUpdateDraw)・[GitHub](https://github.com/rivo/tview) |
+| **Termdash** | 3,049 | `SplitHorizontal` と `SplitFixedFromEnd` で下段の高さを固定できる。`Text` と `TextInput` があり、`Text` にはスクロールキーとマウスの設定がある。 | ダッシュボード用のコンテナに、会話欄・入力欄・キー操作を割り当てる。新着時の表示位置は試作で確認する。 [レイアウト](https://pkg.go.dev/github.com/mum4k/termdash/container#SplitFixedFromEnd)・[Text のスクロール設定](https://pkg.go.dev/github.com/mum4k/termdash/widgets/text#ScrollKeys)・[入力欄の例](https://github.com/mum4k/termdash#the-textinput) |
+| **Vaxis** | 118（GitHub ミラー） | `ui.Column` に `CustomScrollView` と `TextField` を配置できる。`FollowOutput` は最下部にいるときだけ新着に追従する。 | 入力欄と会話欄のキー操作を割り当てる。通常の端末スクロール履歴を活かす方式も提供しているため、固定入力欄を持つ全画面表示とは実端末で使い勝手を比較できる。 [画面配置](https://pkg.go.dev/git.sr.ht/~rockorager/vaxis/ui#Column)・[CustomScrollView](https://pkg.go.dev/git.sr.ht/~rockorager/vaxis/ui#CustomScrollView)・[TextField](https://pkg.go.dev/git.sr.ht/~rockorager/vaxis/ui#TextField)・[GitHub ミラー](https://github.com/rockorager/vaxis) |
+| **gocui** | 386 | 固定位置の編集用 `View` と会話用の `View` を作れる。`SetOrigin` で会話欄の表示位置を動かせる。 | ウィンドウサイズに合わせた座標、キー割り当て、自動追従、スクロール位置の範囲をアプリ側で制御する。 [View の API](https://pkg.go.dev/github.com/awesome-gocui/gocui#View.SetOrigin)・[GitHub](https://github.com/awesome-gocui/gocui) |
+| **tcell** | 5,249 | キー、マウス、リサイズ、文字セルの描画を扱う基盤。全角文字や書記素クラスタの描画にも対応する。 | 入力の編集、フォーカス、固定レイアウト、折り返し、スクロールを組み立てる。tview は tcell の上にこれらの画面部品を提供している。 [tcell 公式 README](https://github.com/gdamore/tcell#readme)・[tview の依存定義](https://github.com/rivo/tview/blob/v0.42.0/go.mod) |
+
+スター数の確認日は 2026 年 12 月 7 日。スター数は普及の目安として掲載した。固定入力欄の API と導入例を選定の判断材料にした。
+
+### 小さな試作で確認したこと
+
+Go 1.27.4 で、Bubbles v2.2.2（Bubble Tea v2.1.1）と tview v0.42.0 をそれぞれ別の一時モジュールで動かした。Bubbles は部品の描画文字列、tview は tcell の仮想画面で確認した。
+
+| 確認項目 | 結果 |
+| --- | --- |
+| 日本語の下書きを残して会話をページ送りする | 両方とも入力欄のフォーカスを維持したまま、会話欄の表示位置だけが変わった。tview の試作では、入力欄にフォーカスを置いたまま、会話欄のハンドラーにページ送りイベントを直接渡した。 |
+| 過去の会話を読んでいる間に応答が追加される | 両方とも読んでいた位置を維持できた。 |
+| 画面サイズを変える | 両方とも入力欄が最下部に残った。tview の仮想画面では日本語の先頭文字が端末セル 2 つ分の幅で描画されることも確認した。 |
+
+実端末での日本語 IME の変換確定、マウスホイール、端末のリサイズイベントは未検証。画面を採用する場合は、パイプ入力と EOF を処理する行入力経路、全画面表示中に API のエラー本文を標準エラー出力へ書いた場合の描画も確認する。 [Issue #5](https://github.com/yoshikyoto/plamo-ai/issues/5)
+
+### 固定入力欄を採用する場合の候補
+
+第一候補は **Bubble Tea + Bubbles**。会話欄と入力欄を組み立てる公式例があり、キー操作と API 応答を状態更新にまとめられる。チャットの送受信中にも履歴をスクロールする構成に向いている。
+
+**tview** も主要な候補。縦の `Flex` に標準部品を並べるだけで基本の画面を作れるため、固定した入力欄とテキストの会話欄を中心にする場合は特に扱いやすい。新着への追従を部品側に任せたい場合は **Vaxis** の `FollowOutput` が候補になる。
