@@ -18,7 +18,7 @@ func (transport transportFunc) RoundTrip(request *http.Request) (*http.Response,
 	return transport(request)
 }
 
-// TestRun は CLI の終了コード、モデル ID の表示順、エラーの出力先を確認します。
+// TestRun は CLI の終了コード、対話開始時のモデル ID、エラーの出力先を確認します。
 func TestRun(t *testing.T) {
 	const testAPIKey = "test-api-key"
 	t.Setenv("PLAMO_API_KEY", testAPIKey)
@@ -35,10 +35,10 @@ func TestRun(t *testing.T) {
 		wantCallsToAPI int
 	}{
 		{
-			name:           "prints model IDs in API order",
+			name:           "prints the selected model before reading input",
 			statusCode:     http.StatusOK,
 			body:           `{"data":[{"id":"model-z","created":1},{"id":"model-a","created":2}]}`,
-			wantOutput:     "model-z\nmodel-a\n",
+			wantOutput:     "モデル model-a\n",
 			wantCallsToAPI: 1,
 		},
 		{
@@ -109,7 +109,7 @@ func TestRun(t *testing.T) {
 			})}
 
 			var output, errorOutput strings.Builder
-			exitCode := run(t.Context(), test.arguments, &output, &errorOutput, loadAPIKey, httpClient)
+			exitCode := run(t.Context(), test.arguments, strings.NewReader(""), &output, &errorOutput, loadAPIKey, httpClient)
 			if exitCode != test.wantExitCode {
 				t.Errorf("exit code = %d, want %d", exitCode, test.wantExitCode)
 			}

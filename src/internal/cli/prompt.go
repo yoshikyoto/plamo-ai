@@ -31,6 +31,11 @@ func runSinglePrompt(ctx context.Context, output io.Writer, chatSession *session
 	if err != nil {
 		return err
 	}
+	return writeResponse(output, response)
+}
+
+// writeResponse は応答テキストを出力し、末尾に改行がない場合は補います。
+func writeResponse(output io.Writer, response string) error {
 	if !strings.HasSuffix(response, "\n") {
 		response += "\n"
 	}
@@ -38,4 +43,9 @@ func runSinglePrompt(ctx context.Context, output io.Writer, chatSession *session
 		return fmt.Errorf("チャットの応答を出力できませんでした（%w）", err)
 	}
 	return nil
+}
+
+// isExitCommand は対話モードの終了コマンドを判定します。
+func isExitCommand(prompt string) bool {
+	return prompt == "/exit" || prompt == "/quit"
 }
